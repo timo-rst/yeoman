@@ -231,7 +231,7 @@ func runMissionControlIconsTests() {
             assertEqual(above.minY, 806)
             assertEqual(above.size, badgeSize)
 
-            // High thumbnail near Spaces bar -> tucks cleanly inside top-left
+            // High thumbnail near Spaces bar -> tucks cleanly inside top-left with 6pt inset
             let highThumb = CGRect(x: 300, y: 880, width: 400, height: 300) // maxY = 1180; 1186 + 30 > 1192
             let fallbackInside = MissionControlBadgeLayout.badgeFrame(
                 forLocalThumbnail: highThumb,
@@ -239,20 +239,57 @@ func runMissionControlIconsTests() {
                 inScreenSize: screenSize,
                 placement: .aboveTopLeft
             )
-            assertEqual(fallbackInside.minX, 308)
-            assertEqual(fallbackInside.minY, 1180 - 30 - 8)
+            assertEqual(fallbackInside.minX, 306)
+            assertEqual(fallbackInside.minY, 1180 - 30 - 6)
             assertEqual(fallbackInside.size, badgeSize)
 
-            // Explicit insideTopLeft -> tucked inside top-left
+            // Explicit insideTopLeft -> tucked inside top-left with 6pt inset
             let explicitInside = MissionControlBadgeLayout.badgeFrame(
                 forLocalThumbnail: midThumb,
                 badgeSize: badgeSize,
                 inScreenSize: screenSize,
                 placement: .insideTopLeft
             )
-            assertEqual(explicitInside.minX, 308)
-            assertEqual(explicitInside.minY, 800 - 30 - 8)
+            assertEqual(explicitInside.minX, 306)
+            assertEqual(explicitInside.minY, 800 - 30 - 6)
             assertEqual(explicitInside.size, badgeSize)
+
+            // Tiny thumbnail clamps inset cleanly inside bounds
+            let tinyThumb = CGRect(x: 100, y: 200, width: 34, height: 34)
+            let tinyInside = MissionControlBadgeLayout.badgeFrame(
+                forLocalThumbnail: tinyThumb,
+                badgeSize: badgeSize,
+                inScreenSize: screenSize,
+                placement: .insideTopLeft
+            )
+            assertEqual(tinyInside.minX, 102)
+            assertEqual(tinyInside.minY, 234 - 30 - 2)
+        }
+
+        harness.test("validates settled Mission Control thumbnail layout vs unscaled desktop windows") {
+            let screens = [CGRect(x: 0, y: 0, width: 1920, height: 1200)]
+
+            // Empty thumbnails rejected
+            assertFalse(MissionControlBadgeLayout.areThumbnailsInMissionControlLayout([], screenFrames: screens))
+
+            // Unscaled full-screen window during early enter / late exit is rejected
+            let fullscreenThumb = MissionControlThumbnail(
+                title: "Safari",
+                frameQuartz: CGRect(x: 0, y: 31, width: 1920, height: 1169)
+            )
+            assertFalse(MissionControlBadgeLayout.areThumbnailsInMissionControlLayout([fullscreenThumb], screenFrames: screens))
+
+            // Scaled single or multi-window Mission Control thumbnails are accepted
+            let scaledSingle = MissionControlThumbnail(
+                title: "Safari",
+                frameQuartz: CGRect(x: 160, y: 180, width: 1480, height: 900)
+            )
+            let scaledSecond = MissionControlThumbnail(
+                title: "Terminal",
+                frameQuartz: CGRect(x: 1100, y: 220, width: 640, height: 480)
+            )
+            assertTrue(MissionControlBadgeLayout.areThumbnailsInMissionControlLayout([scaledSingle], screenFrames: screens))
+            assertTrue(MissionControlBadgeLayout.areThumbnailsInMissionControlLayout([scaledSingle, scaledSecond], screenFrames: screens))
         }
 
         harness.test("thumbnailsStabilized detects motion vs settled frames and localizations exist") {
@@ -265,12 +302,108 @@ func runMissionControlIconsTests() {
             assertTrue(MissionControlBadgeLayout.thumbnailsStabilized(previous: r1, current: rSettled))
 
             let manager = LocalizationManager(defaults: isolatedDefaults())
-            for key in ["tab.missionControlIcons", "mission_control_icons.title", "mission_control_icons.placement_above_top_left"] {
+            for key in ["tab.missionControlIcons", "mission_control_icons.title", "mission_control_icons.placement_above_top_left", "mission_control_icons.placement_inside_top_left"] {
                 let de = manager.localized(key, for: .german)
                 let en = manager.localized(key, for: .english)
                 assertTrue(!de.isEmpty && de != key)
                 assertTrue(!en.isEmpty && en != key)
             }
+        }
+    }
+
+    harness.runSuite("Mission Control Icons: Presentation State Machine") {
+        harness.test("stays hidden while zooming/invalid layout/early delay and fades in only when settled") {
+            var machine = MissionControlPresentationMachine()
+            let rZoom1 = [CGRect(x: 20, y: 40, width: 1700, height: 1000)]
+            let rZoom2 = [CGRect(x: 80, y: 100, width: 1400, height: 860)]
+            let rSettled = [CGRect(x: 120, y: 140, width: 1200, height: 760)]
+
+            // Enter MC -> hidden transitions to settling (never fades in immediately)
+            assertEqual(machine.step(rects: rZoom1, hasValidLayout: false, hasBadges: true, at: 1.000), .none)
+            assertEqual(machine.phase, .settling)
+
+            // Moving frames reset streak
+            assertEqual(machine.step(rects: rZoom2, hasValidLayout: true, hasBadges: true, at: 1.050), .none)
+            assertEqual(machine.settledStreak, 0)
+
+            // Stabilizing before minSettleDelay or without valid layout stays hidden
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: false, hasBadges: true, at: 1.100), .none)
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 1.120), .none)
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 1.150), .none)
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 1.180), .none)
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 1.200), .none)
+            assertEqual(machine.phase, .settling) // still before minSettleDelay (1.220)
+
+            // Past minSettleDelay with requiredSettledTicks met -> fades in
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 1.240), .fadeIn)
+            assertEqual(machine.phase, .visible)
+        }
+
+        harness.test("fades out immediately on exit trigger, motion, layout collapse, or close and respects cooldown") {
+            var machine = MissionControlPresentationMachine()
+            let rSettled = [CGRect(x: 120, y: 140, width: 1200, height: 760)]
+
+            _ = machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 10.0)
+            for i in 1...4 {
+                _ = machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 10.0 + Double(i) * 0.06)
+            }
+            assertEqual(machine.phase, .visible)
+
+            // Instant click/key trigger fades out immediately
+            assertEqual(machine.triggerExit(at: 11.0), .fadeOut)
+            assertEqual(machine.phase, .exiting)
+
+            // Remains exiting during cooldown even if rectangles stay still
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 11.15), .none)
+            assertEqual(machine.phase, .exiting)
+
+            // If MC remains open past cooldown (e.g., Space switch), cleanly re-settles and fades back in
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 11.30), .none)
+            assertEqual(machine.phase, .settling)
+
+            // Re-enter visible and test motion exit
+            for i in 1...4 {
+                _ = machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 11.30 + Double(i) * 0.06)
+            }
+            assertEqual(machine.phase, .visible)
+
+            let rMoved = [CGRect(x: 125, y: 140, width: 1200, height: 760)] // moved 5pt > 2pt
+            assertEqual(machine.step(rects: rMoved, hasValidLayout: true, hasBadges: true, at: 11.60), .fadeOut)
+            assertEqual(machine.phase, .exiting)
+
+            // Test close behavior from visible vs hidden/settling
+            var machineClose = MissionControlPresentationMachine()
+            _ = machineClose.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 1.0)
+            assertEqual(machineClose.handleMissionControlClosed(), .hideImmediately)
+            assertEqual(machineClose.phase, .hidden)
+
+            _ = machineClose.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 2.0)
+            for i in 1...4 {
+                _ = machineClose.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 2.0 + Double(i) * 0.06)
+            }
+            assertEqual(machineClose.phase, .visible)
+            assertEqual(machineClose.handleMissionControlClosed(), .fadeOut)
+            assertEqual(machineClose.phase, .hidden)
+        }
+
+        harness.test("clears stuck active gesture after gestureSafetyTimeout") {
+            var machine = MissionControlPresentationMachine()
+            let rSettled = [CGRect(x: 120, y: 140, width: 1200, height: 760)]
+
+            _ = machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 1.0)
+            assertEqual(machine.handleGestureBegan(at: 1.05), .none)
+            assertTrue(machine.isGestureActive)
+            assertEqual(machine.phase, .exiting)
+
+            // Blocked before safety timeout expires
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 2.0), .none)
+            assertTrue(machine.isGestureActive)
+            assertEqual(machine.phase, .exiting)
+
+            // Safety timeout clears stuck gesture so normal settling can resume
+            assertEqual(machine.step(rects: rSettled, hasValidLayout: true, hasBadges: true, at: 2.7), .none)
+            assertFalse(machine.isGestureActive)
+            assertEqual(machine.phase, .settling)
         }
     }
 }

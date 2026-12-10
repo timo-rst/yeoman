@@ -2,15 +2,15 @@ import CoreGraphics
 import Foundation
 
 public enum MissionControlBadgePlacement: String, CaseIterable, Codable, Identifiable {
-    case aboveTopLeft = "above_top_left"
     case insideTopLeft = "inside_top_left"
+    case aboveTopLeft = "above_top_left"
 
     public var id: String { rawValue }
 
     public var localizedTitle: String {
         switch self {
-        case .aboveTopLeft: return l10n("mission_control_icons.placement_above_top_left")
         case .insideTopLeft: return l10n("mission_control_icons.placement_inside_top_left")
+        case .aboveTopLeft: return l10n("mission_control_icons.placement_above_top_left")
         }
     }
 }
@@ -346,10 +346,21 @@ public enum MissionControlBadgeLayout {
         let clampedW = min(badgeSize.width, max(20, min(screenSize.width - 8, thumb.width > 40 ? max(badgeSize.width, thumb.width) : badgeSize.width)))
         let clampedH = min(badgeSize.height, max(20, screenSize.height - 8))
 
+        let insetX: CGFloat = thumb.width >= clampedW + 12
+            ? 6
+            : max(2, (thumb.width - clampedW) * 0.25)
+        let insetY: CGFloat = thumb.height >= clampedH + 12
+            ? 6
+            : max(2, (thumb.height - clampedH) * 0.25)
+
         let originX: CGFloat
         let originY: CGFloat
 
         switch placement {
+        case .insideTopLeft:
+            originX = thumb.minX + insetX
+            originY = thumb.maxY - clampedH - insetY
+
         case .aboveTopLeft:
             let aboveY = thumb.maxY + 6
             if aboveY + clampedH <= screenSize.height - 8 {
@@ -357,13 +368,9 @@ public enum MissionControlBadgeLayout {
                 originY = aboveY
             } else {
                 // Automatic inside top-left fallback when near top Spaces bar / screen edge
-                originX = thumb.minX + 8
-                originY = thumb.maxY - clampedH - 8
+                originX = thumb.minX + insetX
+                originY = thumb.maxY - clampedH - insetY
             }
-
-        case .insideTopLeft:
-            originX = thumb.minX + 8
-            originY = thumb.maxY - clampedH - 8
         }
 
         let maxX = max(4, screenSize.width - clampedW - 4)
@@ -372,6 +379,31 @@ public enum MissionControlBadgeLayout {
         let finalY = min(maxY, max(4, originY))
 
         return CGRect(x: finalX, y: finalY, width: clampedW, height: clampedH)
+    }
+
+    public static func areThumbnailsInMissionControlLayout(
+        _ thumbnails: [MissionControlThumbnail],
+        screenFrames: [CGRect]
+    ) -> Bool {
+        guard !thumbnails.isEmpty else { return false }
+        guard !screenFrames.isEmpty else { return true }
+
+        let primary = screenFrames.first(where: { $0.origin == .zero }) ?? screenFrames[0]
+        let primaryHeight = primary.height
+        guard primaryHeight > 0 else { return true }
+
+        for thumb in thumbnails {
+            let appKitRect = quartzToAppKit(thumb.frameQuartz, primaryScreenHeight: primaryHeight)
+            guard let screenIdx = screenIndex(forAppKitRect: appKitRect, screenFrames: screenFrames) else {
+                continue
+            }
+            let screen = screenFrames[screenIdx]
+            if thumb.frameQuartz.width >= screen.width * 0.94 &&
+                thumb.frameQuartz.height >= screen.height * 0.88 {
+                return false
+            }
+        }
+        return true
     }
 
     public static func thumbnailsStabilized(
@@ -418,5 +450,160 @@ public struct MissionControlSessionGate: Equatable {
 
     public func shouldRender(generation: UInt64) -> Bool {
         isActive && generation == activeGeneration && generation > lastClosedGeneration
+    }
+}
+
+// MARK: - Presentation Transition State Machine
+
+public enum MissionControlPresentationPhase: Equatable {
+    case hidden
+    case settling
+    case visible
+    case exiting
+}
+
+public enum MissionControlPresentationAction: Equatable {
+    case none
+    case fadeIn
+    case fadeOut
+    case hideImmediately
+}
+
+/// Controls settled fade-in and immediate exit fade-out so Mission Control icons
+/// never slide during zoom transitions or linger while exiting Mission Control.
+public struct MissionControlPresentationMachine: Equatable {
+    public static let minSettleDelay: TimeInterval = 0.22
+    public static let requiredSettledTicks: Int = 4
+    public static let settleTolerance: CGFloat = 1.5
+    public static let motionExitTolerance: CGFloat = 2.0
+    public static let exitCooldown: TimeInterval = 0.28
+    public static let gestureSafetyTimeout: TimeInterval = 1.5
+
+    public private(set) var phase: MissionControlPresentationPhase = .hidden
+    public private(set) var enteredAt: TimeInterval = 0
+    public private(set) var exitTriggeredAt: TimeInterval = 0
+    public private(set) var settledStreak: Int = 0
+    public private(set) var lastRects: [CGRect] = []
+    public private(set) var isGestureActive: Bool = false
+    public private(set) var gestureStartedAt: TimeInterval = 0
+
+    public init() {}
+
+    public mutating func reset() {
+        phase = .hidden
+        enteredAt = 0
+        exitTriggeredAt = 0
+        settledStreak = 0
+        lastRects = []
+        isGestureActive = false
+        gestureStartedAt = 0
+    }
+
+    public mutating func handleGestureBegan(at now: TimeInterval) -> MissionControlPresentationAction {
+        isGestureActive = true
+        gestureStartedAt = now
+        return triggerExit(at: now)
+    }
+
+    public mutating func handleGestureEnded() {
+        isGestureActive = false
+    }
+
+    public mutating func triggerExit(at now: TimeInterval) -> MissionControlPresentationAction {
+        settledStreak = 0
+        lastRects = []
+        switch phase {
+        case .visible:
+            phase = .exiting
+            exitTriggeredAt = now
+            return .fadeOut
+        case .settling:
+            phase = .exiting
+            exitTriggeredAt = now
+            return .none
+        case .exiting:
+            exitTriggeredAt = now
+            return .none
+        case .hidden:
+            return .none
+        }
+    }
+
+    public mutating func handleMissionControlClosed() -> MissionControlPresentationAction {
+        let wasVisible = (phase == .visible)
+        reset()
+        return wasVisible ? .fadeOut : .hideImmediately
+    }
+
+    public mutating func step(
+        rects: [CGRect],
+        hasValidLayout: Bool,
+        hasBadges: Bool,
+        at now: TimeInterval
+    ) -> MissionControlPresentationAction {
+        if isGestureActive && (now - gestureStartedAt) > Self.gestureSafetyTimeout {
+            isGestureActive = false
+        }
+
+        switch phase {
+        case .hidden:
+            phase = .settling
+            enteredAt = now
+            settledStreak = 0
+            lastRects = rects
+            return .none
+
+        case .exiting:
+            if !isGestureActive && (now - exitTriggeredAt) >= Self.exitCooldown {
+                phase = .settling
+                enteredAt = now
+                settledStreak = 0
+                lastRects = rects
+            }
+            return .none
+
+        case .settling:
+            guard !rects.isEmpty, hasValidLayout, !isGestureActive else {
+                settledStreak = 0
+                lastRects = rects
+                return .none
+            }
+            if MissionControlBadgeLayout.thumbnailsStabilized(
+                previous: lastRects,
+                current: rects,
+                tolerance: Self.settleTolerance
+            ) {
+                settledStreak += 1
+            } else {
+                settledStreak = 0
+                lastRects = rects
+            }
+            if settledStreak >= Self.requiredSettledTicks,
+               (now - enteredAt) >= Self.minSettleDelay,
+               hasBadges {
+                phase = .visible
+                lastRects = rects
+                return .fadeIn
+            }
+            return .none
+
+        case .visible:
+            let moved = rects.isEmpty
+                || !hasValidLayout
+                || isGestureActive
+                || !MissionControlBadgeLayout.thumbnailsStabilized(
+                    previous: lastRects,
+                    current: rects,
+                    tolerance: Self.motionExitTolerance
+                )
+            if moved {
+                phase = .exiting
+                exitTriggeredAt = now
+                settledStreak = 0
+                lastRects = []
+                return .fadeOut
+            }
+            return .none
+        }
     }
 }

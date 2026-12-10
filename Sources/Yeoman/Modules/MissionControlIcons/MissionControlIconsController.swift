@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Combine
 import Foundation
+import QuartzCore
 
 // MARK: - Click-Through Per-Screen Overlay Panel
 
@@ -15,6 +16,7 @@ private final class MissionControlOverlayPanel: NSPanel {
         )
         isOpaque = false
         backgroundColor = .clear
+        alphaValue = 0.0
         hasShadow = false
         ignoresMouseEvents = true
         isReleasedWhenClosed = false
@@ -39,8 +41,8 @@ private final class MissionControlBadgeView: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
         layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.48
-        layer?.shadowRadius = 4.5
+        layer?.shadowOpacity = 0.55
+        layer?.shadowRadius = 5.0
         layer?.shadowOffset = CGSize(width: 0, height: -1.5)
 
         let imageView = NSImageView(frame: NSRect(x: 0, y: 0, width: iconDimension, height: iconDimension))
@@ -121,15 +123,16 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
 
     private static let dockBundleID = "com.apple.dock"
     private static let dockMessagingTimeout: Float = 0.10
-    private static let appMessagingTimeout: Float = 0.05
-    private static let snapshotDeadlineSeconds: TimeInterval = 0.10
+    private static let appMessagingTimeout: Float = 0.10
+    private static let snapshotDeadlineSeconds: TimeInterval = 0.15
     private static let maxAXDepth = 12
     private static let maxAXNodes = 512
     private static let maxAppsToInspect = 32
     private static let maxWindowsPerApp = 24
     private static let idlePollInterval: TimeInterval = 0.08
-    private static let activeAnimPollInterval: TimeInterval = 0.033
-    private static let activeSettledPollInterval: TimeInterval = 0.06
+    private static let activePollInterval: TimeInterval = 0.025
+    private static let fadeInDuration: TimeInterval = 0.16
+    private static let fadeOutDuration: TimeInterval = 0.09
 
     private static let dockThumbnailAttributes: [String] = [
         kAXIdentifierAttribute,
@@ -152,7 +155,7 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     @Published public private(set) var isMissionControlActive: Bool = false
 
     // Display settings updated on main thread, read during overlay rendering on main thread.
-    public var placement: MissionControlBadgePlacement = .aboveTopLeft {
+    public var placement: MissionControlBadgePlacement = .insideTopLeft {
         didSet { refreshDisplayedBadgesOnMainIfActive() }
     }
     public var badgeSize: MissionControlBadgeSize = .standard {
@@ -167,6 +170,8 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     )
     private let observerCoalesceLock = NSLock()
     private var pendingObserverEvaluate = false
+    private let screenFramesLock = NSLock()
+    private var cachedScreenFrames: [CGRect] = []
 
     // State exclusively accessed on `axQueue`.
     private var moduleGeneration: UInt64 = 0
@@ -180,16 +185,21 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     private var cachedCandidates: [MissionControlWindowCandidate] = []
     private var cachedAppsByName: [String: MissionControlAppDescriptor] = [:]
     private var lastThumbnailCount = 0
-    private var previousRects: [CGRect] = []
+    private var presentationMachine = MissionControlPresentationMachine()
 
     // State exclusively accessed on main thread.
     private var panels: [MissionControlOverlayPanel] = []
     private var screenObserver: NSObjectProtocol?
     private var axObserver: AXObserver?
     private var observedDockPID: pid_t = 0
+    private var globalExitMonitor: Any?
+    private var workspaceActivateObserver: NSObjectProtocol?
+    private var workspaceSpaceObserver: NSObjectProtocol?
     private var latestBadges: [MissionControlResolvedBadge] = []
     private var sessionGate = MissionControlSessionGate()
     private var lastRenderSignature: RenderSignature?
+    private var fadeAnimationToken: UInt64 = 0
+    private var isOverlayVisibleOnMain = false
 
     private struct RenderSignature: Equatable {
         let badges: [MissionControlResolvedBadge]
@@ -209,6 +219,7 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.isAccessibilityTrusted = trusted
+            self.updateCachedScreenFramesOnMain()
             self.registerScreenObserverIfNeeded()
         }
 
@@ -231,6 +242,7 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.unregisterScreenObserver()
+            self.detachActiveExitMonitors()
             self.detachDockAXObserver()
             self.sessionGate.endSession(generation: self.sessionGate.activeGeneration)
             self.isMissionControlActive = false
@@ -248,12 +260,12 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             self.pollTimer = nil
             self.currentPollInterval = 0
             self.wasMissionControlOpen = false
+            self.presentationMachine.reset()
             self.dockElement = nil
             self.dockPID = 0
             self.cachedCandidates.removeAll()
             self.cachedAppsByName.removeAll()
             self.lastThumbnailCount = 0
-            self.previousRects.removeAll()
 
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -362,19 +374,18 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
         // Mission Control is active.
         if !wasMissionControlOpen {
             wasMissionControlOpen = true
-            sessionGeneration &+= 1
-            let startedGen = sessionGeneration
-            previousRects.removeAll()
+            presentationMachine.reset()
+            cachedCandidates.removeAll()
+            cachedAppsByName.removeAll()
             lastThumbnailCount = 0
-            schedulePollTimerLocked(interval: Self.activeAnimPollInterval, moduleGen: moduleGen)
+            schedulePollTimerLocked(interval: Self.activePollInterval, moduleGen: moduleGen)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.sessionGate.beginSession(generation: startedGen)
                 self.isMissionControlActive = true
+                self.attachActiveExitMonitors()
             }
         }
 
-        let currentSessionGen = sessionGeneration
         let thumbnails = collectThumbnails(in: mcGroup)
         guard isStarted, self.moduleGeneration == moduleGen else { return }
 
@@ -400,36 +411,83 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             return
         }
 
-        let currentRects = thumbnails.map(\.frameQuartz)
-        let stabilized = MissionControlBadgeLayout.thumbnailsStabilized(previous: previousRects, current: currentRects)
-        previousRects = currentRects
-        schedulePollTimerLocked(
-            interval: stabilized ? Self.activeSettledPollInterval : Self.activeAnimPollInterval,
-            moduleGen: moduleGen
+        let screenFrames = currentScreenFramesSnapshot()
+        let hasValidLayout = MissionControlBadgeLayout.areThumbnailsInMissionControlLayout(
+            thumbnails,
+            screenFrames: screenFrames
+        )
+        let prevPhase = presentationMachine.phase
+        let action = presentationMachine.step(
+            rects: thumbnails.map(\.frameQuartz),
+            hasValidLayout: hasValidLayout,
+            hasBadges: !badges.isEmpty,
+            at: ProcessInfo.processInfo.systemUptime
         )
 
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.applyBadgesOnMain(badges, sessionGeneration: currentSessionGen)
+        // When re-settling after an intra-Mission-Control Space switch or animation,
+        // refresh the visible windows snapshot before fading back in.
+        if prevPhase == .exiting && presentationMachine.phase == .settling {
+            cachedCandidates.removeAll()
+            cachedAppsByName.removeAll()
+            lastThumbnailCount = 0
+        }
+
+        switch action {
+        case .fadeIn:
+            sessionGeneration &+= 1
+            let fadeInGen = sessionGeneration
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.sessionGate.beginSession(generation: fadeInGen)
+                self.fadeInBadgesOnMain(badges, sessionGeneration: fadeInGen)
+            }
+
+        case .fadeOut:
+            sessionGeneration &+= 1
+            let fadeOutGen = sessionGeneration
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.sessionGate.endSession(generation: fadeOutGen)
+                self.latestBadges = []
+                self.fadeOutPanelsOnMain()
+            }
+
+        case .hideImmediately:
+            sessionGeneration &+= 1
+            let hideGen = sessionGeneration
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.sessionGate.endSession(generation: hideGen)
+                self.latestBadges = []
+                self.hidePanelsImmediately()
+            }
+
+        case .none:
+            break
         }
     }
 
     private func handleMissionControlClosedLocked(moduleGen: UInt64) {
         wasMissionControlOpen = false
+        let action = presentationMachine.handleMissionControlClosed()
         sessionGeneration &+= 1
         let closedGen = sessionGeneration
         cachedCandidates.removeAll()
         cachedAppsByName.removeAll()
         lastThumbnailCount = 0
-        previousRects.removeAll()
         schedulePollTimerLocked(interval: Self.idlePollInterval, moduleGen: moduleGen)
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.detachActiveExitMonitors()
             self.sessionGate.endSession(generation: closedGen)
             self.isMissionControlActive = false
             self.latestBadges = []
-            self.hidePanels()
+            if action == .fadeOut || self.isOverlayVisibleOnMain {
+                self.fadeOutPanelsOnMain()
+            } else {
+                self.hidePanelsImmediately()
+            }
         }
     }
 
@@ -727,7 +785,131 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
         observedDockPID = 0
     }
 
+    // MARK: - Active Exit Monitors (Main Thread)
+
+    private func attachActiveExitMonitors() {
+        if globalExitMonitor == nil {
+            let mask: NSEvent.EventTypeMask = [
+                .leftMouseDown,
+                .rightMouseDown,
+                .keyDown,
+                .beginGesture,
+                .endGesture,
+            ]
+            globalExitMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+                guard let self else { return }
+                switch event.type {
+                case .leftMouseDown, .rightMouseDown:
+                    self.triggerImmediateExitFromMain(isGestureBegan: false)
+                case .beginGesture:
+                    self.triggerImmediateExitFromMain(isGestureBegan: true)
+                case .endGesture:
+                    self.axQueue.async { [weak self] in
+                        self?.presentationMachine.handleGestureEnded()
+                    }
+                case .keyDown:
+                    if Self.isMissionControlExitKey(keyCode: event.keyCode, modifiers: event.modifierFlags) {
+                        self.triggerImmediateExitFromMain(isGestureBegan: false)
+                    }
+                default:
+                    break
+                }
+            }
+        }
+
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        if workspaceActivateObserver == nil {
+            workspaceActivateObserver = wsCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.triggerImmediateExitFromMain(isGestureBegan: false)
+            }
+        }
+        if workspaceSpaceObserver == nil {
+            workspaceSpaceObserver = wsCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.triggerImmediateExitFromMain(isGestureBegan: false)
+            }
+        }
+    }
+
+    private func detachActiveExitMonitors() {
+        if let monitor = globalExitMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalExitMonitor = nil
+        }
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        if let obs = workspaceActivateObserver {
+            wsCenter.removeObserver(obs)
+            workspaceActivateObserver = nil
+        }
+        if let obs = workspaceSpaceObserver {
+            wsCenter.removeObserver(obs)
+            workspaceSpaceObserver = nil
+        }
+    }
+
+    private static func isMissionControlExitKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        switch keyCode {
+        case 53, 160, 36, 76, 49: // Esc, F3/Mission Control, Return, Numpad Enter, Space
+            return true
+        case 125, 126: // Down/Up Arrow + Control
+            return modifiers.contains(.control)
+        case 48: // Tab + Command
+            return modifiers.contains(.command)
+        default:
+            return false
+        }
+    }
+
+    private func triggerImmediateExitFromMain(isGestureBegan: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if isOverlayVisibleOnMain {
+            fadeOutPanelsOnMain()
+        }
+
+        axQueue.async { [weak self] in
+            guard let self, self.isStarted, self.wasMissionControlOpen else { return }
+            let action = isGestureBegan
+                ? self.presentationMachine.handleGestureBegan(at: now)
+                : self.presentationMachine.triggerExit(at: now)
+            self.cachedCandidates.removeAll()
+            self.cachedAppsByName.removeAll()
+            self.lastThumbnailCount = 0
+
+            self.sessionGeneration &+= 1
+            let closedGen = self.sessionGeneration
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.sessionGate.endSession(generation: closedGen)
+                self.latestBadges = []
+                if action == .fadeOut && self.isOverlayVisibleOnMain {
+                    self.fadeOutPanelsOnMain()
+                }
+            }
+        }
+    }
+
     // MARK: - Overlay Rendering (Main Thread)
+
+    private func updateCachedScreenFramesOnMain() {
+        let frames = NSScreen.screens.map(\.frame)
+        screenFramesLock.lock()
+        cachedScreenFrames = frames
+        screenFramesLock.unlock()
+    }
+
+    private func currentScreenFramesSnapshot() -> [CGRect] {
+        screenFramesLock.lock()
+        let frames = cachedScreenFrames
+        screenFramesLock.unlock()
+        return frames
+    }
 
     private func registerScreenObserverIfNeeded() {
         guard screenObserver == nil else { return }
@@ -736,7 +918,9 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.tearDownPanels()
+            guard let self else { return }
+            self.updateCachedScreenFramesOnMain()
+            self.tearDownPanels()
         }
     }
 
@@ -750,12 +934,17 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     private func refreshDisplayedBadgesOnMainIfActive() {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.sessionGate.isActive else { return }
-            self.applyBadgesOnMain(self.latestBadges, sessionGeneration: self.sessionGate.activeGeneration)
+            self.fadeInBadgesOnMain(self.latestBadges, sessionGeneration: self.sessionGate.activeGeneration)
         }
     }
 
     private func ensurePanelsMatchScreens() -> ([NSScreen], CGFloat) {
         let screens = NSScreen.screens
+        let frames = screens.map(\.frame)
+        screenFramesLock.lock()
+        cachedScreenFrames = frames
+        screenFramesLock.unlock()
+
         let primary = screens.first(where: { $0.frame.origin == .zero }) ?? screens.first
         let primaryHeight = primary?.frame.height ?? 0
 
@@ -766,18 +955,13 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
         return (screens, primaryHeight)
     }
 
-    private func applyBadgesOnMain(_ badges: [MissionControlResolvedBadge], sessionGeneration: UInt64) {
-        guard sessionGate.shouldRender(generation: sessionGeneration) else {
-            hidePanels()
+    private func fadeInBadgesOnMain(_ badges: [MissionControlResolvedBadge], sessionGeneration: UInt64) {
+        guard sessionGate.shouldRender(generation: sessionGeneration), !badges.isEmpty else {
+            fadeOutPanelsOnMain()
             return
         }
 
         latestBadges = badges
-        if badges.isEmpty {
-            hidePanels()
-            return
-        }
-
         let (screens, primaryHeight) = ensurePanelsMatchScreens()
         guard !screens.isEmpty, primaryHeight > 0 else { return }
 
@@ -788,57 +972,99 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             badgeSize: badgeSize,
             screenFrames: screenFrames
         )
-        if lastRenderSignature == signature {
-            for panel in panels { panel.orderFrontRegardless() }
-            return
-        }
-        lastRenderSignature = signature
+        if lastRenderSignature != signature {
+            lastRenderSignature = signature
+            for panel in panels {
+                panel.contentView?.subviews.forEach { $0.removeFromSuperview() }
+            }
 
-        for panel in panels {
-            panel.contentView?.subviews.forEach { $0.removeFromSuperview() }
-        }
+            let iconDim = badgeSize.iconDimension
+            for badge in badges {
+                let thumbAppKit = MissionControlBadgeLayout.quartzToAppKit(badge.thumbnailFrameQuartz, primaryScreenHeight: primaryHeight)
+                guard let screenIdx = MissionControlBadgeLayout.screenIndex(forAppKitRect: thumbAppKit, screenFrames: screenFrames),
+                      screenIdx < panels.count else { continue }
 
-        let iconDim = badgeSize.iconDimension
-        for badge in badges {
-            let thumbAppKit = MissionControlBadgeLayout.quartzToAppKit(badge.thumbnailFrameQuartz, primaryScreenHeight: primaryHeight)
-            guard let screenIdx = MissionControlBadgeLayout.screenIndex(forAppKitRect: thumbAppKit, screenFrames: screenFrames),
-                  screenIdx < panels.count else { continue }
+                let screenFrame = screenFrames[screenIdx]
+                let localThumb = CGRect(
+                    x: thumbAppKit.minX - screenFrame.minX,
+                    y: thumbAppKit.minY - screenFrame.minY,
+                    width: thumbAppKit.width,
+                    height: thumbAppKit.height
+                )
 
-            let screenFrame = screenFrames[screenIdx]
-            let localThumb = CGRect(
-                x: thumbAppKit.minX - screenFrame.minX,
-                y: thumbAppKit.minY - screenFrame.minY,
-                width: thumbAppKit.width,
-                height: thumbAppKit.height
-            )
-
-            let icon = MissionControlAppIconCache.shared.icon(for: badge.pid, bundlePath: badge.bundlePath)
-            let badgeView = MissionControlBadgeView(icon: icon, iconDimension: iconDim)
-            let targetFrame = MissionControlBadgeLayout.badgeFrame(
-                forLocalThumbnail: localThumb,
-                badgeSize: badgeView.frame.size,
-                inScreenSize: screenFrame.size,
-                placement: placement
-            )
-            badgeView.frame = targetFrame
-            panels[screenIdx].contentView?.addSubview(badgeView)
+                let icon = MissionControlAppIconCache.shared.icon(for: badge.pid, bundlePath: badge.bundlePath)
+                let badgeView = MissionControlBadgeView(icon: icon, iconDimension: iconDim)
+                let targetFrame = MissionControlBadgeLayout.badgeFrame(
+                    forLocalThumbnail: localThumb,
+                    badgeSize: badgeView.frame.size,
+                    inScreenSize: screenFrame.size,
+                    placement: placement
+                )
+                badgeView.frame = targetFrame
+                panels[screenIdx].contentView?.addSubview(badgeView)
+            }
         }
 
-        for panel in panels {
-            panel.orderFrontRegardless()
+        fadeAnimationToken &+= 1
+        if !isOverlayVisibleOnMain {
+            isOverlayVisibleOnMain = true
+            for panel in panels {
+                panel.alphaValue = 0.0
+                panel.orderFrontRegardless()
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Self.fadeInDuration
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                for panel in self.panels {
+                    panel.animator().alphaValue = 1.0
+                }
+            }
+        } else {
+            for panel in panels {
+                panel.alphaValue = 1.0
+                panel.orderFrontRegardless()
+            }
         }
     }
 
-    private func hidePanels() {
+    private func fadeOutPanelsOnMain() {
+        isOverlayVisibleOnMain = false
+        lastRenderSignature = nil
+
+        guard !panels.isEmpty, panels.contains(where: { $0.alphaValue > 0.01 }) else {
+            hidePanelsImmediately()
+            return
+        }
+
+        fadeAnimationToken &+= 1
+        let token = fadeAnimationToken
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Self.fadeOutDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            for panel in self.panels {
+                panel.animator().alphaValue = 0.0
+            }
+        }, completionHandler: { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.fadeAnimationToken == token else { return }
+                self.hidePanelsImmediately()
+            }
+        })
+    }
+
+    private func hidePanelsImmediately() {
+        fadeAnimationToken &+= 1
+        isOverlayVisibleOnMain = false
         lastRenderSignature = nil
         for panel in panels {
+            panel.alphaValue = 0.0
             panel.contentView?.subviews.forEach { $0.removeFromSuperview() }
             panel.orderOut(nil)
         }
     }
 
     private func tearDownPanels() {
-        hidePanels()
+        hidePanelsImmediately()
         for panel in panels {
             panel.close()
         }

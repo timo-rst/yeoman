@@ -11,7 +11,7 @@ public final class MissionControlIconsModule: NSObject, CustomizerModule, Observ
 
     private static let enabledKey = "mission_control_icons_is_enabled"
     private static let statusItemKey = "mission_control_icons_shows_status_item"
-    private static let placementKey = "mission_control_icons_placement"
+    private static let placementKey = "mission_control_icons_placement_v2"
     private static let badgeSizeKey = "mission_control_icons_badge_size"
 
     @Published public var isEnabled: Bool {
@@ -59,7 +59,7 @@ public final class MissionControlIconsModule: NSObject, CustomizerModule, Observ
            let parsed = MissionControlBadgePlacement(rawValue: rawPlacement) {
             self.placement = parsed
         } else {
-            self.placement = .aboveTopLeft
+            self.placement = .insideTopLeft
         }
 
         if let rawSize = defaults.string(forKey: Self.badgeSizeKey),

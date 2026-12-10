@@ -156,11 +156,11 @@ Tracks macOS battery state, 24-hour charge and screen-on usage history, and per-
 
 ### 9. Mission Control App Icons
 
-Overlays crisp app icons at the top-left of every window thumbnail while macOS Mission Control is open, inspired by the iOS app switcher.
+Overlays crisp app icons in the top-left corner of every window thumbnail while macOS Mission Control is open, inspired by the iOS app switcher.
 
-- **Click-Through Overlays:** Renders lightweight borderless overlay panels across all displays above the Mission Control layer with `ignoresMouseEvents = true` so clicking, dragging, or closing windows behaves normally.
+- **Click-Through Overlays & Smooth Transitions:** Renders lightweight borderless overlay panels across all displays above the Mission Control layer with `ignoresMouseEvents = true`, fading icons in smoothly once Mission Control finishes settling and fading them out immediately as soon as you exit.
 - **Accessibility Attribution:** Observes `com.apple.dock` Mission Control accessibility elements (`mc`) and matches thumbnails to their owning application by window title, Dock group label, and aspect ratio without screen recording or private APIs.
-- **Customizable Placement & Size:** Supports **Above Top-Left Corner (iOS Style)** with automatic top-edge fallback and **Inside Top-Left Corner**, across Compact, Standard, and Large icon presets.
+- **Customizable Placement & Size:** Defaults to **Inside Top-Left Corner** with an optional **Above Top-Left Corner (iOS Style)** mode (with automatic top-edge fallback), across Compact, Standard, and Large icon presets.
 
 ---
 
