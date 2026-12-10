@@ -10,6 +10,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case terminalSaver = "terminalSaver"
     case systemStats = "systemStats"
     case batteryMonitor = "batteryMonitor"
+    case missionControlIcons = "missionControlIcons"
     case about = "about"
     
     public var id: String { rawValue }
@@ -25,6 +26,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .terminalSaver: return "terminal_saver.title"
         case .systemStats: return "tab.systemStats"
         case .batteryMonitor: return "tab.batteryMonitor"
+        case .missionControlIcons: return "tab.missionControlIcons"
         case .about: return "tab.about"
         }
     }
@@ -44,6 +46,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .terminalSaver: return "terminal"
         case .systemStats: return "gauge.with.needle"
         case .batteryMonitor: return "battery.75"
+        case .missionControlIcons: return "rectangle.3.group"
         case .about: return "info.circle"
         }
     }
@@ -164,8 +167,12 @@ public struct SettingsView: View {
                     // 9. Battery & Energy
                     SidebarStandardRow(icon: "battery.75", title: l10n.localized("tab.batteryMonitor"), isSelected: selectedTab == .batteryMonitor)
                         .tag(SettingsTab.batteryMonitor)
+
+                    // 10. Mission Control App Icons
+                    SidebarStandardRow(icon: "rectangle.3.group", title: l10n.localized("tab.missionControlIcons"), isSelected: selectedTab == .missionControlIcons)
+                        .tag(SettingsTab.missionControlIcons)
                     
-                    // 10. About
+                    // 11. About
                     SidebarStandardRow(icon: "info.circle", title: l10n.localized("tab.about"), isSelected: selectedTab == .about)
                         .tag(SettingsTab.about)
                 }
@@ -200,6 +207,8 @@ public struct SettingsView: View {
                     moduleManager.systemStatsModule.settingsView()
                 case .batteryMonitor:
                     moduleManager.batteryMonitorModule.settingsView()
+                case .missionControlIcons:
+                    moduleManager.missionControlIconsModule.settingsView()
                 case .about:
                     AboutView()
                 }
@@ -325,6 +334,7 @@ struct GeneralSettingsView: View {
     @ObservedObject private var clipboard = ModuleManager.shared.clipboardModule
     @ObservedObject private var stats = ModuleManager.shared.systemStatsModule
     @ObservedObject private var battery = ModuleManager.shared.batteryMonitorModule
+    @ObservedObject private var missionControlIcons = ModuleManager.shared.missionControlIconsModule
     @ObservedObject private var scrollReverser = ModuleManager.shared.scrollReverserModule
     @ObservedObject private var finderCut = ModuleManager.shared.finderCutModule
     @ObservedObject private var terminalSaver = ModuleManager.shared.terminalSaverModule
@@ -548,6 +558,20 @@ struct GeneralSettingsView: View {
                                 set: { mm.toggleModule(id: finderCut.id, enabled: $0) }
                             ),
                             onOpen: { onSelectModule(.finderCut) }
+                        )
+
+                        Divider()
+
+                        // 7. Mission Control App Icons
+                        ModuleToggleRow(
+                            title: l10n.localized("general.mission_control_icons_title"),
+                            subtitle: l10n.localized("general.mission_control_icons_sub"),
+                            icon: "rectangle.3.group",
+                            isOn: Binding(
+                                get: { missionControlIcons.isEnabled },
+                                set: { mm.toggleModule(id: missionControlIcons.id, enabled: $0) }
+                            ),
+                            onOpen: { onSelectModule(.missionControlIcons) }
                         )
 
                         Divider()

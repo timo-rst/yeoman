@@ -3499,6 +3499,140 @@ public final class LocalizationManager: ObservableObject {
             .english: "Tracking since %@",
             .spanish: "Registrando desde %@",
             .french: "Suivi depuis %@"
+        ],
+
+        // Mission Control App Icons
+        "tab.missionControlIcons": [
+            .german: "Mission Control Icons",
+            .english: "Mission Control Icons",
+            .spanish: "Iconos en Mission Control",
+            .french: "Icônes Mission Control"
+        ],
+        "general.mission_control_icons_title": [
+            .german: "Mission Control App-Icons",
+            .english: "Mission Control App Icons",
+            .spanish: "Iconos en Mission Control",
+            .french: "Icônes dans Mission Control"
+        ],
+        "general.mission_control_icons_sub": [
+            .german: "Blendet oben links an jedem Fenster in Mission Control das App-Icon ein.",
+            .english: "Overlays app icons at the top-left of every window in Mission Control.",
+            .spanish: "Muestra el icono de la app arriba a la izquierda en Mission Control.",
+            .french: "Affiche l'icône de l'app en haut à gauche dans Mission Control."
+        ],
+        "mission_control_icons.title": [
+            .german: "Mission Control App-Icons",
+            .english: "Mission Control App Icons",
+            .spanish: "Iconos en Mission Control",
+            .french: "Icônes dans Mission Control"
+        ],
+        "mission_control_icons.subtitle": [
+            .german: "Zeigt oben links an jedem Fenster in Mission Control das zugehörige App-Icon im Stil des iPhone App-Switchers.",
+            .english: "Displays the owning app icon at the top-left of every window thumbnail in Mission Control, inspired by the iOS app switcher.",
+            .spanish: "Muestra el icono de la aplicación en cada ventana dentro de Mission Control.",
+            .french: "Affiche l'icône de l'application sur chaque fenêtre dans Mission Control."
+        ],
+        "mission_control_icons.permission_required": [
+            .german: "Bedienungshilfen-Berechtigung erforderlich",
+            .english: "Accessibility Permission Required",
+            .spanish: "Se requiere permiso de Accesibilidad",
+            .french: "Autorisation d'accessibilité requise"
+        ],
+        "mission_control_icons.permission_description": [
+            .german: "Yeoman benötigt Zugriff auf die Bedienungshilfen, um Fensterpositionen vom macOS Dock während Mission Control auszulesen.",
+            .english: "Yeoman needs Accessibility access to read window thumbnail positions from the macOS Dock while Mission Control is open.",
+            .spanish: "Yeoman necesita acceso de Accesibilidad para leer las miniaturas de Mission Control.",
+            .french: "Yeoman a besoin de l'accès Accessibilité pour lire les miniatures de Mission Control."
+        ],
+        "mission_control_icons.preview_title": [
+            .german: "Vorschau",
+            .english: "Live Preview",
+            .spanish: "Vista previa",
+            .french: "Aperçu"
+        ],
+        "mission_control_icons.status_ready": [
+            .german: "Aktiv (Mission Control überwacht)",
+            .english: "Ready (watching Mission Control)",
+            .spanish: "Listo",
+            .french: "Prêt"
+        ],
+        "mission_control_icons.status_needs_ax": [
+            .german: "Berechtigung fehlt",
+            .english: "Permission missing",
+            .spanish: "Falta permiso",
+            .french: "Autorisation manquante"
+        ],
+        "mission_control_icons.appearance_title": [
+            .german: "Darstellung & Position",
+            .english: "Appearance & Placement",
+            .spanish: "Apariencia y posición",
+            .french: "Apparence et position"
+        ],
+        "mission_control_icons.placement_label": [
+            .german: "Position am Fenster",
+            .english: "Badge Placement",
+            .spanish: "Posición",
+            .french: "Position"
+        ],
+        "mission_control_icons.placement_above_top_left": [
+            .german: "Über der oberen linken Ecke (iPhone-Stil)",
+            .english: "Above Top-Left Corner (iOS Style)",
+            .spanish: "Sobre la esquina superior izquierda",
+            .french: "Au-dessus du coin supérieur gauche"
+        ],
+        "mission_control_icons.placement_inside_top_left": [
+            .german: "Innen oben links",
+            .english: "Inside Top-Left Corner",
+            .spanish: "Dentro arriba a la izquierda",
+            .french: "Dans le coin supérieur gauche"
+        ],
+        "mission_control_icons.size_label": [
+            .german: "Icon-Größe",
+            .english: "Icon Size",
+            .spanish: "Tamaño del icono",
+            .french: "Taille de l'icône"
+        ],
+        "mission_control_icons.size_compact": [
+            .german: "Kompakt",
+            .english: "Compact",
+            .spanish: "Compacto",
+            .french: "Compact"
+        ],
+        "mission_control_icons.size_standard": [
+            .german: "Standard",
+            .english: "Standard",
+            .spanish: "Estándar",
+            .french: "Standard"
+        ],
+        "mission_control_icons.size_large": [
+            .german: "Groß",
+            .english: "Large",
+            .spanish: "Grande",
+            .french: "Grand"
+        ],
+        "mission_control_icons.show_app_name": [
+            .german: "App-Name neben dem Icon anzeigen",
+            .english: "Show App Name next to Icon",
+            .spanish: "Mostrar nombre de la app",
+            .french: "Afficher le nom de l'app"
+        ],
+        "mission_control_icons.show_window_title": [
+            .german: "Fenstertitel zusätzlich anzeigen",
+            .english: "Also Show Window Title",
+            .spanish: "Mostrar también título de ventana",
+            .french: "Afficher aussi le titre de la fenêtre"
+        ],
+        "mission_control_icons.show_status_item": [
+            .german: "Symbol in der Menüleiste anzeigen",
+            .english: "Show Icon in Menu Bar",
+            .spanish: "Mostrar icono en barra de menús",
+            .french: "Afficher l'icône dans la barre des menus"
+        ],
+        "mission_control_icons.how_it_works_note": [
+            .german: "Alle Overlays sind klickdurchlässig und beeinflussen das Anklicken, Schließen oder Verschieben von Fenstern in Mission Control nicht.",
+            .english: "All overlays are click-through and never interfere with clicking, dragging, or closing windows in Mission Control.",
+            .spanish: "Todas las superposiciones permiten hacer clic a través sin interferir en Mission Control.",
+            .french: "Les badges laissent passer les clics et ne gênent aucune interaction dans Mission Control."
         ]
     ]
 }

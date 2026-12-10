@@ -248,6 +248,16 @@ public final class MenuBarItemScanner: ObservableObject {
                 sfSymbol: "computermouse",
                 isVisibleInMenuBar: mm.scrollReverserModule.isEnabled && mm.scrollReverserModule.showsDedicatedStatusItem,
                 isRunning: mm.scrollReverserModule.isEnabled
+            ),
+            MenuBarAppItem(
+                id: "module_mission_control_icons",
+                name: "Mission Control App-Icons",
+                type: .internalModule,
+                bundleIdentifier: "de.trst.Yeoman.missioncontrolicons",
+                appPath: nil,
+                sfSymbol: "rectangle.3.group",
+                isVisibleInMenuBar: mm.missionControlIconsModule.isEnabled && mm.missionControlIconsModule.showsDedicatedStatusItem,
+                isRunning: mm.missionControlIconsModule.isEnabled
             )
         ]
         
@@ -314,6 +324,9 @@ public final class MenuBarItemScanner: ObservableObject {
                 items[idx].isVisibleInMenuBar = enable
             } else if id == "module_scrollreverser" {
                 mm.scrollReverserModule.showsDedicatedStatusItem = enable
+                items[idx].isVisibleInMenuBar = enable
+            } else if id == "module_mission_control_icons" {
+                mm.missionControlIconsModule.showsDedicatedStatusItem = enable
                 items[idx].isVisibleInMenuBar = enable
             } else if id.hasPrefix("web_widget_") {
                 let uuidStr = id.replacingOccurrences(of: "web_widget_", with: "")

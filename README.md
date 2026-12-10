@@ -32,7 +32,7 @@
 
 ## Overview
 
-Yeoman consolidates eight independent macOS productivity and system utilities into one lightweight AppKit / SwiftUI process. Every module can be toggled on or off individually, keeps zero external third-party Swift package dependencies, and runs with local-only state unless you configure Web Widgets or automatic release checks.
+Yeoman consolidates nine independent macOS productivity and system utilities into one lightweight AppKit / SwiftUI process. Every module can be toggled on or off individually, keeps zero external third-party Swift package dependencies, and runs with local-only state unless you configure Web Widgets or automatic release checks.
 
 The settings window is configured as a normal managed macOS window: it remains accessible in Mission Control, App Expose, and standard window cycling until closed or minimized.
 
@@ -46,6 +46,7 @@ The settings window is configured as a normal managed macOS window: it remains a
 | [6. System Monitor](#6-system-monitor--task-manager) | Live CPU, RAM, and GPU menu bar telemetry plus on-demand sortable Task Manager popover | None |
 | [7. Independent Scroll Reverser](#7-independent-scroll-reverser) | Separate scroll direction between mouse wheels and trackpads without touching macOS trackpad settings | Accessibility |
 | [8. Battery & Energy Monitor](#8-battery--energy-monitor) | 24h battery charge & screen-on charts plus per-app energy breakdown over time using Apple Silicon energy counters | None |
+| [9. Mission Control App Icons](#9-mission-control-app-icons) | iOS-style app icon badges anchored above or inside top-left window thumbnails in Mission Control | Accessibility |
 
 ---
 
@@ -152,6 +153,14 @@ Tracks macOS battery state, 24-hour charge and screen-on usage history, and per-
 - **24-Hour Level & Screen-On Charts:** Bootstraps the trailing 24 hours from `/usr/bin/pmset -g log` and continuously appends 15-minute charge, charging-span, and screen-on duration buckets with interactive slot inspection.
 - **Per-App Energy Breakdown Over Time:** Samples `proc_pid_rusage` (`ri_energy_nj`), CPU time, and process start-time identities across **Live** (`W`), **1h**, **6h**, **24h**, and **Since Launch**, rolling helper and renderer child processes into their parent `.app` bundle.
 - **Hardware Diagnostics & Menu Bar Styles:** Reads live `AppleSmartBattery` charge, health percentage, cycle count, temperature, and live power flow in Watts, with configurable menu bar styles.
+
+### 9. Mission Control App Icons
+
+Overlays crisp app icons (with optional app name and window title badges) at the top-left of every window thumbnail while macOS Mission Control is open, inspired by the iOS app switcher.
+
+- **Click-Through Overlays:** Renders lightweight borderless overlay panels across all displays above the Mission Control layer with `ignoresMouseEvents = true` so clicking, dragging, or closing windows behaves normally.
+- **Accessibility Attribution:** Observes `com.apple.dock` Mission Control accessibility elements (`mc`) and matches thumbnails to their owning application by window title, Dock group label, and aspect ratio without screen recording or private APIs.
+- **Customizable Placement & Size:** Supports **Above Top-Left Corner (iOS Style)** with automatic top-edge fallback and **Inside Top-Left Corner**, across Compact, Standard, and Large badge presets.
 
 ---
 

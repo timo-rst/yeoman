@@ -11,6 +11,7 @@ public final class ModuleManager: ObservableObject {
     public lazy var clipboardModule = ClipboardModule()
     public lazy var systemStatsModule = SystemStatsModule()
     public lazy var batteryMonitorModule = BatteryMonitorModule()
+    public lazy var missionControlIconsModule = MissionControlIconsModule()
     public lazy var scrollReverserModule = ScrollReverserModule()
     public lazy var finderCutModule = FinderCutModule()
     public lazy var terminalSaverModule = TerminalSaverModule()
@@ -27,6 +28,7 @@ public final class ModuleManager: ObservableObject {
             clipboardModule,
             systemStatsModule,
             batteryMonitorModule,
+            missionControlIconsModule,
             scrollReverserModule,
             finderCutModule,
             terminalSaverModule
@@ -61,6 +63,7 @@ public final class ModuleManager: ObservableObject {
     public func ensureAllStatusItemsVisible() {
         systemStatsModule.ensureStatusItemVisible()
         batteryMonitorModule.updateStatusItemVisibility()
+        missionControlIconsModule.updateStatusItemVisibility()
         clipboardModule.updateStatusItemVisibility()
         menuBarModule.updateStatusItemVisibility()
         webPanelModule.updateStatusItemVisibility()
@@ -75,6 +78,7 @@ public final class ModuleManager: ObservableObject {
             guard let self = self else { return }
             // 1. Remove all status items from menu bar
             self.batteryMonitorModule.removeStatusItem()
+            self.missionControlIconsModule.removeStatusItem()
             self.systemStatsModule.removeStatusItem()
             self.scrollReverserModule.removeStatusItem()
             self.finderCutModule.removeStatusItem()
@@ -93,6 +97,8 @@ public final class ModuleManager: ObservableObject {
             self.scrollReverserModule.setupStatusItem()
             // Next: Finder Cut
             self.finderCutModule.setupStatusItem()
+            // Next: Mission Control App Icons (if enabled)
+            self.missionControlIconsModule.setupStatusItem()
             // Next: Terminal Saver
             self.terminalSaverModule.setupStatusItem()
             // Next: Clipboard

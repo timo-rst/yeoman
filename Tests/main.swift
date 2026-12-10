@@ -15,6 +15,7 @@ runSingleInstanceGuardTests()
 runSystemStatsTests()
 runBatteryMonitorTests()
 runFinderCutTests()
+runMissionControlIconsTests()
 runTerminalSaverTests()
 removeTestDefaults()
 
