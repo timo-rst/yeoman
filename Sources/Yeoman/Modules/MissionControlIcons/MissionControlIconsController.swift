@@ -31,117 +31,27 @@ private final class MissionControlOverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-// MARK: - Native Badge View (iPhone App Switcher Style)
+// MARK: - Pure Icon Badge View (iPhone App Switcher Style)
 
 private final class MissionControlBadgeView: NSView {
-    init(
-        icon: NSImage,
-        appName: String,
-        windowTitle: String,
-        badgeSize: MissionControlBadgeSize,
-        showAppName: Bool,
-        showWindowTitle: Bool,
-        maxWidth: CGFloat
-    ) {
-        let iconDim = badgeSize.iconDimension
-        let showText = showAppName || (showWindowTitle && !windowTitle.isEmpty)
-
-        let titleLine = showAppName ? appName : ""
-        let subtitleLine = (showWindowTitle && !windowTitle.isEmpty && windowTitle != titleLine) ? windowTitle : ""
-        let hasSubtitle = !subtitleLine.isEmpty
-
-        let primaryFont = NSFont.systemFont(ofSize: badgeSize == .compact ? 11 : 12, weight: .semibold)
-        let secondaryFont = NSFont.systemFont(ofSize: badgeSize == .compact ? 10 : 10.5, weight: .regular)
-
-        var textWidth: CGFloat = 0
-        if showText {
-            if !titleLine.isEmpty {
-                let w = ceil((titleLine as NSString).size(withAttributes: [.font: primaryFont]).width)
-                textWidth = max(textWidth, w)
-            }
-            if hasSubtitle {
-                let w = ceil((subtitleLine as NSString).size(withAttributes: [.font: secondaryFont]).width)
-                textWidth = max(textWidth, w)
-            }
-        }
-
-        let horizontalPad: CGFloat = showText ? 8 : 0
-        let iconToTextGap: CGFloat = showText ? 6 : 0
-        let textVerticalPad: CGFloat = hasSubtitle ? 8 : 6
-        let height: CGFloat = showText ? max(badgeSize.pillHeight, (hasSubtitle ? 34 : 26) + textVerticalPad * 0.25) : iconDim
-        let rawWidth: CGFloat = showText
-            ? (horizontalPad + iconDim + iconToTextGap + textWidth + horizontalPad)
-            : iconDim
-        let totalWidth = min(max(iconDim, rawWidth), max(iconDim, maxWidth))
-
-        super.init(frame: NSRect(x: 0, y: 0, width: totalWidth, height: height))
+    init(icon: NSImage, iconDimension: CGFloat) {
+        super.init(frame: NSRect(x: 0, y: 0, width: iconDimension, height: iconDimension))
         wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.48
+        layer?.shadowRadius = 4.5
+        layer?.shadowOffset = CGSize(width: 0, height: -1.5)
 
-        if showText {
-            layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.82).cgColor
-            layer?.cornerRadius = min(height * 0.5, 11)
-            layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
-            layer?.borderWidth = 0.75
-            layer?.shadowColor = NSColor.black.cgColor
-            layer?.shadowOpacity = 0.42
-            layer?.shadowRadius = 7
-            layer?.shadowOffset = CGSize(width: 0, height: -2)
-        } else {
-            layer?.backgroundColor = NSColor.clear.cgColor
-            layer?.shadowColor = NSColor.black.cgColor
-            layer?.shadowOpacity = 0.50
-            layer?.shadowRadius = 5
-            layer?.shadowOffset = CGSize(width: 0, height: -2)
-        }
-
-        let iconX = showText ? horizontalPad : 0
-        let iconY = (height - iconDim) * 0.5
-        let imageView = NSImageView(frame: NSRect(x: iconX, y: iconY, width: iconDim, height: iconDim))
+        let imageView = NSImageView(frame: NSRect(x: 0, y: 0, width: iconDimension, height: iconDimension))
         imageView.image = icon
         imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.wantsLayer = true
-        imageView.layer?.cornerRadius = iconDim * 0.22
-        imageView.layer?.masksToBounds = true
         addSubview(imageView)
-
-        if showText {
-            let labelX = horizontalPad + iconDim + iconToTextGap
-            let availTextWidth = max(12, totalWidth - labelX - horizontalPad)
-
-            if !titleLine.isEmpty && hasSubtitle {
-                let primaryField = makeLabel(titleLine, font: primaryFont, color: .white)
-                primaryField.frame = NSRect(x: labelX, y: height * 0.5 - 1, width: availTextWidth, height: 15)
-                addSubview(primaryField)
-
-                let secondaryField = makeLabel(subtitleLine, font: secondaryFont, color: NSColor.white.withAlphaComponent(0.76))
-                secondaryField.frame = NSRect(x: labelX, y: height * 0.5 - 15, width: availTextWidth, height: 13)
-                addSubview(secondaryField)
-            } else {
-                let text = !titleLine.isEmpty ? titleLine : subtitleLine
-                let lineHeight: CGFloat = 15
-                let label = makeLabel(text, font: primaryFont, color: .white)
-                label.frame = NSRect(x: labelX, y: (height - lineHeight) * 0.5, width: availTextWidth, height: lineHeight)
-                addSubview(label)
-            }
-        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    private func makeLabel(_ text: String, font: NSFont, color: NSColor) -> NSTextField {
-        let field = NSTextField(labelWithString: text)
-        field.font = font
-        field.textColor = color
-        field.lineBreakMode = .byTruncatingTail
-        field.maximumNumberOfLines = 1
-        field.isEditable = false
-        field.isSelectable = false
-        field.drawsBackground = false
-        field.isBezeled = false
-        return field
     }
 }
 
@@ -149,11 +59,12 @@ private final class MissionControlBadgeView: NSView {
 
 private final class MissionControlAppIconCache {
     static let shared = MissionControlAppIconCache()
-    private var cache: [pid_t: NSImage] = [:]
+    private var cache: [String: NSImage] = [:]
     private let maxEntries = 128
 
     func icon(for pid: pid_t, bundlePath: String?) -> NSImage {
-        if let existing = cache[pid] {
+        let key = "\(pid):\(bundlePath ?? "")"
+        if let existing = cache[key] {
             return existing
         }
         let img: NSImage
@@ -167,12 +78,39 @@ private final class MissionControlAppIconCache {
         if cache.count >= maxEntries {
             cache.removeAll(keepingCapacity: true)
         }
-        cache[pid] = img
+        cache[key] = img
         return img
     }
 
     func clear() {
         cache.removeAll()
+    }
+}
+
+// MARK: - Parallel Window Snapshot Collector
+
+private final class SnapshotCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var candidates: [MissionControlWindowCandidate] = []
+    private var axWindowPIDs: Set<pid_t> = []
+
+    func record(pid: pid_t, appCandidates: [MissionControlWindowCandidate], hasAXWindows: Bool) {
+        lock.lock()
+        if !appCandidates.isEmpty {
+            candidates.append(contentsOf: appCandidates)
+        }
+        if hasAXWindows {
+            axWindowPIDs.insert(pid)
+        }
+        lock.unlock()
+    }
+
+    func drain() -> ([MissionControlWindowCandidate], Set<pid_t>) {
+        lock.lock()
+        let outCandidates = candidates
+        let outPIDs = axWindowPIDs
+        lock.unlock()
+        return (outCandidates, outPIDs)
     }
 }
 
@@ -182,15 +120,33 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     public static let shared = MissionControlIconsController()
 
     private static let dockBundleID = "com.apple.dock"
-    private static let dockMessagingTimeout: Float = 0.25
-    private static let appMessagingTimeout: Float = 0.12
+    private static let dockMessagingTimeout: Float = 0.10
+    private static let appMessagingTimeout: Float = 0.05
+    private static let snapshotDeadlineSeconds: TimeInterval = 0.10
     private static let maxAXDepth = 12
     private static let maxAXNodes = 512
-    private static let maxAppsToInspect = 64
-    private static let maxWindowsPerApp = 32
-    private static let idlePollInterval: TimeInterval = 0.18
-    private static let activeAnimPollInterval: TimeInterval = 0.05
-    private static let activeSettledPollInterval: TimeInterval = 0.16
+    private static let maxAppsToInspect = 32
+    private static let maxWindowsPerApp = 24
+    private static let idlePollInterval: TimeInterval = 0.08
+    private static let activeAnimPollInterval: TimeInterval = 0.033
+    private static let activeSettledPollInterval: TimeInterval = 0.06
+
+    private static let dockThumbnailAttributes: [String] = [
+        kAXIdentifierAttribute,
+        kAXRoleAttribute,
+        kAXTitleAttribute,
+        kAXDescriptionAttribute,
+        kAXPositionAttribute,
+        kAXSizeAttribute,
+        kAXChildrenAttribute,
+    ]
+
+    private static let appWindowAttributes: [String] = [
+        kAXMinimizedAttribute,
+        kAXPositionAttribute,
+        kAXSizeAttribute,
+        kAXTitleAttribute,
+    ]
 
     @Published public private(set) var isAccessibilityTrusted: Bool = AXIsProcessTrusted()
     @Published public private(set) var isMissionControlActive: Bool = false
@@ -202,14 +158,15 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     public var badgeSize: MissionControlBadgeSize = .standard {
         didSet { refreshDisplayedBadgesOnMainIfActive() }
     }
-    public var showAppName: Bool = true {
-        didSet { refreshDisplayedBadgesOnMainIfActive() }
-    }
-    public var showWindowTitle: Bool = false {
-        didSet { refreshDisplayedBadgesOnMainIfActive() }
-    }
 
     private let axQueue = DispatchQueue(label: "de.trst.yeoman.missioncontrol.ax", qos: .userInteractive)
+    private let snapshotWorkerQueue = DispatchQueue(
+        label: "de.trst.yeoman.missioncontrol.snapshot",
+        qos: .userInteractive,
+        attributes: .concurrent
+    )
+    private let observerCoalesceLock = NSLock()
+    private var pendingObserverEvaluate = false
 
     // State exclusively accessed on `axQueue`.
     private var moduleGeneration: UInt64 = 0
@@ -231,15 +188,13 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     private var axObserver: AXObserver?
     private var observedDockPID: pid_t = 0
     private var latestBadges: [MissionControlResolvedBadge] = []
-    private var latestSessionGeneration: UInt64 = 0
+    private var sessionGate = MissionControlSessionGate()
     private var lastRenderSignature: RenderSignature?
 
     private struct RenderSignature: Equatable {
         let badges: [MissionControlResolvedBadge]
         let placement: MissionControlBadgePlacement
         let badgeSize: MissionControlBadgeSize
-        let showAppName: Bool
-        let showWindowTitle: Bool
         let screenFrames: [CGRect]
     }
 
@@ -269,12 +224,18 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     }
 
     public func stop() {
+        observerCoalesceLock.lock()
+        pendingObserverEvaluate = false
+        observerCoalesceLock.unlock()
+
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.unregisterScreenObserver()
             self.detachDockAXObserver()
-            self.tearDownPanels()
+            self.sessionGate.endSession(generation: self.sessionGate.activeGeneration)
             self.isMissionControlActive = false
+            self.latestBadges = []
+            self.tearDownPanels()
         }
 
         axQueue.async { [weak self] in
@@ -282,6 +243,7 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             self.isStarted = false
             self.moduleGeneration &+= 1
             self.sessionGeneration &+= 1
+            let closedGen = self.sessionGeneration
             self.pollTimer?.cancel()
             self.pollTimer = nil
             self.currentPollInterval = 0
@@ -290,7 +252,17 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             self.dockPID = 0
             self.cachedCandidates.removeAll()
             self.cachedAppsByName.removeAll()
+            self.lastThumbnailCount = 0
             self.previousRects.removeAll()
+
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.sessionGate.endSession(generation: closedGen)
+                self.isMissionControlActive = false
+                self.latestBadges = []
+                self.tearDownPanels()
+                MissionControlAppIconCache.shared.clear()
+            }
         }
     }
 
@@ -337,8 +309,21 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     }
 
     private func triggerImmediateEvaluateFromObserver() {
+        observerCoalesceLock.lock()
+        guard !pendingObserverEvaluate else {
+            observerCoalesceLock.unlock()
+            return
+        }
+        pendingObserverEvaluate = true
+        observerCoalesceLock.unlock()
+
         axQueue.async { [weak self] in
-            guard let self, self.isStarted else { return }
+            guard let self else { return }
+            self.observerCoalesceLock.lock()
+            self.pendingObserverEvaluate = false
+            self.observerCoalesceLock.unlock()
+
+            guard self.isStarted else { return }
             self.evaluateLocked(moduleGen: self.moduleGeneration)
         }
     }
@@ -378,11 +363,14 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
         if !wasMissionControlOpen {
             wasMissionControlOpen = true
             sessionGeneration &+= 1
+            let startedGen = sessionGeneration
             previousRects.removeAll()
             lastThumbnailCount = 0
             schedulePollTimerLocked(interval: Self.activeAnimPollInterval, moduleGen: moduleGen)
             DispatchQueue.main.async { [weak self] in
-                self?.isMissionControlActive = true
+                guard let self else { return }
+                self.sessionGate.beginSession(generation: startedGen)
+                self.isMissionControlActive = true
             }
         }
 
@@ -402,6 +390,15 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             candidates: cachedCandidates,
             runningAppsByName: cachedAppsByName
         )
+
+        // Re-verify Dock Mission Control state after window snapshotting so we never dispatch
+        // stale badges onto the normal desktop if Mission Control closed during the scan.
+        guard isStarted, self.moduleGeneration == moduleGen, findMissionControlGroup(in: dockEl) != nil else {
+            if isStarted, self.moduleGeneration == moduleGen, wasMissionControlOpen {
+                handleMissionControlClosedLocked(moduleGen: moduleGen)
+            }
+            return
+        }
 
         let currentRects = thumbnails.map(\.frameQuartz)
         let stabilized = MissionControlBadgeLayout.thumbnailsStabilized(previous: previousRects, current: currentRects)
@@ -429,9 +426,9 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.sessionGate.endSession(generation: closedGen)
             self.isMissionControlActive = false
             self.latestBadges = []
-            self.latestSessionGeneration = closedGen
             self.hidePanels()
         }
     }
@@ -461,13 +458,20 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
 
     private func findMissionControlGroup(in dockElement: AXUIElement) -> AXUIElement? {
         let children = axChildren(dockElement)
-        if let byID = children.first(where: { axString($0, kAXIdentifierAttribute) == "mc" }) {
-            return byID
+        let queryAttrs = [kAXIdentifierAttribute, kAXRoleAttribute, kAXTitleAttribute]
+        var titleFallback: AXUIElement?
+        for child in children {
+            let attrs = axMultipleAttributes(child, names: queryAttrs)
+            if axStringValue(attrs[0]) == "mc" {
+                return child
+            }
+            if titleFallback == nil,
+               axStringValue(attrs[1]) == (kAXGroupRole as String),
+               axStringValue(attrs[2]) == "Mission Control" {
+                titleFallback = child
+            }
         }
-        return children.first {
-            axString($0, kAXRoleAttribute) == (kAXGroupRole as String)
-                && axString($0, kAXTitleAttribute) == "Mission Control"
-        }
+        return titleFallback
     }
 
     private func collectThumbnails(in mcGroup: AXUIElement) -> [MissionControlThumbnail] {
@@ -501,19 +505,21 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
               out.count < MissionControlMatcher.maxResolvedBadges else { return }
         visitedNodes += 1
 
-        let identifier = axString(element, kAXIdentifierAttribute)
+        let attrs = axMultipleAttributes(element, names: Self.dockThumbnailAttributes)
+        let identifier = axStringValue(attrs[0])
         if let identifier, identifier.hasPrefix("mc.spaces") {
             return
         }
 
-        let role = axString(element, kAXRoleAttribute)
+        let role = axStringValue(attrs[1])
+        let titleAttr = axStringValue(attrs[2])
+        let descAttr = axStringValue(attrs[3])
+
         if role == (kAXButtonRole as String),
-           let frame = axFrame(element),
+           let frame = axFrameFromValues(posRaw: attrs[4], sizeRaw: attrs[5]),
            frame.width >= 24,
            frame.height >= 24 {
-            let title = axString(element, kAXTitleAttribute)
-                ?? axString(element, kAXDescriptionAttribute)
-                ?? ""
+            let title = titleAttr ?? descAttr ?? ""
             out.append(MissionControlThumbnail(
                 title: title,
                 frameQuartz: frame,
@@ -525,7 +531,7 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
 
         var nextParentTitle = parentGroupTitle
         if role == (kAXGroupRole as String) {
-            if let groupTitle = axString(element, kAXTitleAttribute) ?? axString(element, kAXDescriptionAttribute),
+            if let groupTitle = titleAttr ?? descAttr,
                !groupTitle.isEmpty,
                identifier != "mc",
                !(identifier?.hasPrefix("mc.display") ?? false) {
@@ -533,7 +539,8 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             }
         }
 
-        for child in axChildren(element) {
+        let children = axElementArrayValue(attrs[6])
+        for child in children {
             if visitedNodes >= Self.maxAXNodes || out.count >= MissionControlMatcher.maxResolvedBadges {
                 break
             }
@@ -548,46 +555,132 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     }
 
     private func snapshotVisibleAppWindows() -> ([MissionControlWindowCandidate], [String: MissionControlAppDescriptor]) {
-        let running = NSWorkspace.shared.runningApplications
-        var candidates: [MissionControlWindowCandidate] = []
-        var appsByName: [String: MissionControlAppDescriptor] = [:]
+        // Step 1: Collect live on-screen layer-0 window PIDs and bounds via CGWindowList (<2 ms warm).
+        let cgList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var visibleLayer0PIDs: Set<pid_t> = []
+        var cgBoundsByPID: [pid_t: [CGRect]] = [:]
 
-        var inspectedApps = 0
+        for entry in cgList {
+            guard (entry[kCGWindowLayer as String] as? Int ?? -1) == 0 else { continue }
+            let alpha = entry[kCGWindowAlpha as String] as? Double ?? 1.0
+            guard alpha > 0 else { continue }
+            guard let pidNum = entry[kCGWindowOwnerPID as String] as? NSNumber,
+                  let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict),
+                  bounds.width >= 40, bounds.height >= 40 else {
+                continue
+            }
+            let pid = pid_t(pidNum.int32Value)
+            visibleLayer0PIDs.insert(pid)
+            cgBoundsByPID[pid, default: []].append(bounds)
+        }
+
+        // Step 2: Index running apps (excluding Dock) and filter down to apps worth inspecting.
+        let running = NSWorkspace.shared.runningApplications
+        var runningAppsByPID: [pid_t: NSRunningApplication] = [:]
+        var appsByName: [String: MissionControlAppDescriptor] = [:]
+        var prioritizedVisibleApps: [NSRunningApplication] = []
+        var otherRegularApps: [NSRunningApplication] = []
+
         for app in running {
-            guard inspectedApps < Self.maxAppsToInspect else { break }
-            guard app.activationPolicy != .prohibited,
+            guard app.bundleIdentifier != Self.dockBundleID,
+                  let appName = app.localizedName,
+                  !appName.isEmpty else {
+                continue
+            }
+            let pid = app.processIdentifier
+            let hasVisibleLayer0 = visibleLayer0PIDs.contains(pid)
+            guard app.activationPolicy != .prohibited || hasVisibleLayer0 else {
+                continue
+            }
+
+            runningAppsByPID[pid] = app
+            appsByName[appName] = MissionControlAppDescriptor(
+                pid: pid,
+                appName: appName,
+                bundlePath: app.bundleURL?.path
+            )
+
+            if hasVisibleLayer0 {
+                prioritizedVisibleApps.append(app)
+            } else if app.activationPolicy == .regular && !app.isHidden {
+                otherRegularApps.append(app)
+            }
+        }
+
+        let targetApps = Array((prioritizedVisibleApps + otherRegularApps).prefix(Self.maxAppsToInspect))
+
+        // Step 3: Query AX windows concurrently across only target apps, bounded by hard deadline.
+        let collector = SnapshotCollector()
+        let group = DispatchGroup()
+
+        for app in targetApps {
+            let pid = app.processIdentifier
+            let appName = app.localizedName ?? ""
+            let bundleIdentifier = app.bundleIdentifier
+            let bundlePath = app.bundleURL?.path
+
+            group.enter()
+            snapshotWorkerQueue.async {
+                defer { group.leave() }
+
+                let appElement = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(appElement, Self.appMessagingTimeout)
+
+                var windowsRef: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+                      let windows = windowsRef as? [AXUIElement] else {
+                    return
+                }
+
+                var appCandidates: [MissionControlWindowCandidate] = []
+                appCandidates.reserveCapacity(min(windows.count, Self.maxWindowsPerApp))
+
+                for win in windows.prefix(Self.maxWindowsPerApp) {
+                    let attrs = Self.axMultipleAttributes(win, names: Self.appWindowAttributes)
+                    if let minimized = Self.axBoolValue(attrs[0]), minimized {
+                        continue
+                    }
+                    guard let frame = Self.axFrameFromValues(posRaw: attrs[1], sizeRaw: attrs[2]),
+                          frame.width >= 40, frame.height >= 40 else {
+                        continue
+                    }
+                    let winTitle = Self.axStringValue(attrs[3]) ?? ""
+                    appCandidates.append(MissionControlWindowCandidate(
+                        pid: pid,
+                        appName: appName,
+                        bundleIdentifier: bundleIdentifier,
+                        bundlePath: bundlePath,
+                        windowTitle: winTitle,
+                        frameQuartz: frame
+                    ))
+                }
+
+                collector.record(pid: pid, appCandidates: appCandidates, hasAXWindows: !appCandidates.isEmpty)
+            }
+        }
+
+        _ = group.wait(timeout: .now() + Self.snapshotDeadlineSeconds)
+        var (candidates, axWindowPIDs) = collector.drain()
+
+        // Step 4: Append untitled CGWindowList fallback candidates for visible layer-0 PIDs
+        // that did not yield AX windows within the deadline.
+        for pid in visibleLayer0PIDs where !axWindowPIDs.contains(pid) {
+            guard let app = runningAppsByPID[pid],
                   let appName = app.localizedName,
                   !appName.isEmpty,
-                  app.bundleIdentifier != Self.dockBundleID else { continue }
-            inspectedApps += 1
-
-            let pid = app.processIdentifier
+                  let rects = cgBoundsByPID[pid] else {
+                continue
+            }
             let bundlePath = app.bundleURL?.path
-            appsByName[appName] = MissionControlAppDescriptor(pid: pid, appName: appName, bundlePath: bundlePath)
-
-            let appElement = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(appElement, Self.appMessagingTimeout)
-
-            var windowsRef: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-                  let windows = windowsRef as? [AXUIElement] else { continue }
-
-            for win in windows.prefix(Self.maxWindowsPerApp) {
-                // Skip minimized windows because Mission Control only shows unminimized workspace windows.
-                if let minimized = axBool(win, kAXMinimizedAttribute), minimized {
-                    continue
-                }
-                guard let frame = axFrame(win), frame.width >= 40, frame.height >= 40 else {
-                    continue
-                }
-                let winTitle = axString(win, kAXTitleAttribute) ?? ""
+            for rect in rects.prefix(Self.maxWindowsPerApp) {
                 candidates.append(MissionControlWindowCandidate(
                     pid: pid,
                     appName: appName,
                     bundleIdentifier: app.bundleIdentifier,
                     bundlePath: bundlePath,
-                    windowTitle: winTitle,
-                    frameQuartz: frame
+                    windowTitle: "",
+                    frameQuartz: rect
                 ))
             }
         }
@@ -656,8 +749,8 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
 
     private func refreshDisplayedBadgesOnMainIfActive() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.isMissionControlActive else { return }
-            self.applyBadgesOnMain(self.latestBadges, sessionGeneration: self.latestSessionGeneration)
+            guard let self, self.sessionGate.isActive else { return }
+            self.applyBadgesOnMain(self.latestBadges, sessionGeneration: self.sessionGate.activeGeneration)
         }
     }
 
@@ -674,14 +767,16 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
     }
 
     private func applyBadgesOnMain(_ badges: [MissionControlResolvedBadge], sessionGeneration: UInt64) {
-        guard sessionGeneration >= latestSessionGeneration else { return }
-        guard isMissionControlActive || !badges.isEmpty else {
+        guard sessionGate.shouldRender(generation: sessionGeneration) else {
             hidePanels()
             return
         }
 
-        latestSessionGeneration = sessionGeneration
         latestBadges = badges
+        if badges.isEmpty {
+            hidePanels()
+            return
+        }
 
         let (screens, primaryHeight) = ensurePanelsMatchScreens()
         guard !screens.isEmpty, primaryHeight > 0 else { return }
@@ -691,8 +786,6 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             badges: badges,
             placement: placement,
             badgeSize: badgeSize,
-            showAppName: showAppName,
-            showWindowTitle: showWindowTitle,
             screenFrames: screenFrames
         )
         if lastRenderSignature == signature {
@@ -705,6 +798,7 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             panel.contentView?.subviews.forEach { $0.removeFromSuperview() }
         }
 
+        let iconDim = badgeSize.iconDimension
         for badge in badges {
             let thumbAppKit = MissionControlBadgeLayout.quartzToAppKit(badge.thumbnailFrameQuartz, primaryScreenHeight: primaryHeight)
             guard let screenIdx = MissionControlBadgeLayout.screenIndex(forAppKitRect: thumbAppKit, screenFrames: screenFrames),
@@ -719,16 +813,7 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             )
 
             let icon = MissionControlAppIconCache.shared.icon(for: badge.pid, bundlePath: badge.bundlePath)
-            let maxPillWidth = max(badgeSize.iconDimension, min(localThumb.width - 12, 220))
-            let badgeView = MissionControlBadgeView(
-                icon: icon,
-                appName: badge.appName,
-                windowTitle: badge.windowTitle,
-                badgeSize: badgeSize,
-                showAppName: showAppName,
-                showWindowTitle: showWindowTitle,
-                maxWidth: maxPillWidth
-            )
+            let badgeView = MissionControlBadgeView(icon: icon, iconDimension: iconDim)
             let targetFrame = MissionControlBadgeLayout.badgeFrame(
                 forLocalThumbnail: localThumb,
                 badgeSize: badgeView.frame.size,
@@ -750,7 +835,6 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
             panel.contentView?.subviews.forEach { $0.removeFromSuperview() }
             panel.orderOut(nil)
         }
-        MissionControlAppIconCache.shared.clear()
     }
 
     private func tearDownPanels() {
@@ -771,41 +855,91 @@ public final class MissionControlIconsController: NSObject, ObservableObject {
         return value as? [AXUIElement] ?? []
     }
 
-    private func axString(_ element: AXUIElement, _ attr: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attr as CFString, &value) == .success else {
-            return nil
+    private static func axMultipleAttributes(_ element: AXUIElement, names: [String]) -> [AnyObject?] {
+        let cfNames = names.map { $0 as CFString } as CFArray
+        var valuesRef: CFArray?
+        let err = AXUIElementCopyMultipleAttributeValues(
+            element,
+            cfNames,
+            AXCopyMultipleAttributeOptions(rawValue: 0),
+            &valuesRef
+        )
+        guard err == .success || err == .noValue, let array = valuesRef as? [AnyObject] else {
+            return Array(repeating: nil, count: names.count)
         }
-        return value as? String
+        var out: [AnyObject?] = []
+        out.reserveCapacity(names.count)
+        for idx in 0..<names.count {
+            if idx < array.count {
+                let raw = array[idx]
+                if CFGetTypeID(raw) == AXValueGetTypeID() {
+                    let axVal = raw as! AXValue
+                    if AXValueGetType(axVal) == .axError {
+                        out.append(nil)
+                        continue
+                    }
+                }
+                out.append(raw)
+            } else {
+                out.append(nil)
+            }
+        }
+        return out
     }
 
-    private func axBool(_ element: AXUIElement, _ attr: String) -> Bool? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attr as CFString, &value) == .success else {
-            return nil
+    private func axMultipleAttributes(_ element: AXUIElement, names: [String]) -> [AnyObject?] {
+        Self.axMultipleAttributes(element, names: names)
+    }
+
+    private static func axStringValue(_ raw: AnyObject?) -> String? {
+        guard let raw, CFGetTypeID(raw) == CFStringGetTypeID() else { return nil }
+        return raw as? String
+    }
+
+    private func axStringValue(_ raw: AnyObject?) -> String? {
+        Self.axStringValue(raw)
+    }
+
+    private static func axBoolValue(_ raw: AnyObject?) -> Bool? {
+        guard let raw else { return nil }
+        if CFGetTypeID(raw) == CFBooleanGetTypeID() {
+            return (raw as? Bool) ?? (raw as? NSNumber)?.boolValue
         }
-        if let b = value as? Bool { return b }
-        if let n = value as? NSNumber { return n.boolValue }
+        if CFGetTypeID(raw) == CFNumberGetTypeID() {
+            return (raw as? NSNumber)?.boolValue
+        }
         return nil
     }
 
-    private func axFrame(_ element: AXUIElement) -> CGRect? {
-        var posRef: CFTypeRef?
-        var sizeRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
-              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
-              let posVal = posRef, CFGetTypeID(posVal) == AXValueGetTypeID(),
-              let sizeVal = sizeRef, CFGetTypeID(sizeVal) == AXValueGetTypeID() else {
+    private func axElementArrayValue(_ raw: AnyObject?) -> [AXUIElement] {
+        guard let raw, CFGetTypeID(raw) == CFArrayGetTypeID() else { return [] }
+        return raw as? [AXUIElement] ?? []
+    }
+
+    private static func axFrameFromValues(posRaw: AnyObject?, sizeRaw: AnyObject?) -> CGRect? {
+        guard let posRaw, let sizeRaw,
+              CFGetTypeID(posRaw) == AXValueGetTypeID(),
+              CFGetTypeID(sizeRaw) == AXValueGetTypeID() else {
+            return nil
+        }
+        let posVal = posRaw as! AXValue
+        let sizeVal = sizeRaw as! AXValue
+        guard AXValueGetType(posVal) == .cgPoint,
+              AXValueGetType(sizeVal) == .cgSize else {
             return nil
         }
         var point = CGPoint.zero
         var size = CGSize.zero
-        guard AXValueGetValue(posVal as! AXValue, .cgPoint, &point),
-              AXValueGetValue(sizeVal as! AXValue, .cgSize, &size),
+        guard AXValueGetValue(posVal, .cgPoint, &point),
+              AXValueGetValue(sizeVal, .cgSize, &size),
               point.x.isFinite, point.y.isFinite, size.width.isFinite, size.height.isFinite,
               size.width > 0, size.height > 0 else {
             return nil
         }
         return CGRect(origin: point, size: size)
+    }
+
+    private func axFrameFromValues(posRaw: AnyObject?, sizeRaw: AnyObject?) -> CGRect? {
+        Self.axFrameFromValues(posRaw: posRaw, sizeRaw: sizeRaw)
     }
 }

@@ -24,17 +24,9 @@ public enum MissionControlBadgeSize: String, CaseIterable, Codable, Identifiable
 
     public var iconDimension: CGFloat {
         switch self {
-        case .compact: return 22
-        case .standard: return 28
-        case .large: return 34
-        }
-    }
-
-    public var pillHeight: CGFloat {
-        switch self {
-        case .compact: return 28
-        case .standard: return 36
-        case .large: return 42
+        case .compact: return 24
+        case .standard: return 30
+        case .large: return 38
         }
     }
 
@@ -397,5 +389,34 @@ public enum MissionControlBadgeLayout {
             }
         }
         return true
+    }
+}
+
+// MARK: - Session Gate
+
+/// Tracks active Mission Control overlay sessions and rejects late-arriving
+/// render batches from closed or superseded sessions.
+public struct MissionControlSessionGate: Equatable {
+    public private(set) var isActive: Bool = false
+    public private(set) var activeGeneration: UInt64 = 0
+    public private(set) var lastClosedGeneration: UInt64 = 0
+
+    public init() {}
+
+    public mutating func beginSession(generation: UInt64) {
+        guard generation > lastClosedGeneration else { return }
+        isActive = true
+        activeGeneration = generation
+    }
+
+    public mutating func endSession(generation: UInt64) {
+        isActive = false
+        if generation > lastClosedGeneration {
+            lastClosedGeneration = generation
+        }
+    }
+
+    public func shouldRender(generation: UInt64) -> Bool {
+        isActive && generation == activeGeneration && generation > lastClosedGeneration
     }
 }

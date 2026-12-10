@@ -13,8 +13,6 @@ public final class MissionControlIconsModule: NSObject, CustomizerModule, Observ
     private static let statusItemKey = "mission_control_icons_shows_status_item"
     private static let placementKey = "mission_control_icons_placement"
     private static let badgeSizeKey = "mission_control_icons_badge_size"
-    private static let showAppNameKey = "mission_control_icons_show_app_name"
-    private static let showWindowTitleKey = "mission_control_icons_show_window_title"
 
     @Published public var isEnabled: Bool {
         didSet {
@@ -50,20 +48,6 @@ public final class MissionControlIconsModule: NSObject, CustomizerModule, Observ
         }
     }
 
-    @Published public var showAppName: Bool {
-        didSet {
-            UserDefaults.standard.set(showAppName, forKey: Self.showAppNameKey)
-            MissionControlIconsController.shared.showAppName = showAppName
-        }
-    }
-
-    @Published public var showWindowTitle: Bool {
-        didSet {
-            UserDefaults.standard.set(showWindowTitle, forKey: Self.showWindowTitleKey)
-            MissionControlIconsController.shared.showWindowTitle = showWindowTitle
-        }
-    }
-
     private var statusItem: NSStatusItem?
 
     public override init() {
@@ -85,16 +69,11 @@ public final class MissionControlIconsModule: NSObject, CustomizerModule, Observ
             self.badgeSize = .standard
         }
 
-        self.showAppName = defaults.object(forKey: Self.showAppNameKey) as? Bool ?? true
-        self.showWindowTitle = defaults.object(forKey: Self.showWindowTitleKey) as? Bool ?? false
-
         super.init()
 
         let controller = MissionControlIconsController.shared
         controller.placement = placement
         controller.badgeSize = badgeSize
-        controller.showAppName = showAppName
-        controller.showWindowTitle = showWindowTitle
     }
 
     public func start() {
@@ -102,8 +81,6 @@ public final class MissionControlIconsModule: NSObject, CustomizerModule, Observ
         let controller = MissionControlIconsController.shared
         controller.placement = placement
         controller.badgeSize = badgeSize
-        controller.showAppName = showAppName
-        controller.showWindowTitle = showWindowTitle
         controller.start()
         updateStatusItemVisibility()
     }
@@ -291,23 +268,15 @@ public struct MissionControlIconsSettingsView: View {
                     PreviewWindowThumbnail(
                         symbolName: "safari",
                         accent: .blue,
-                        appName: "Safari",
-                        windowTitle: "GitHub — yeoman",
                         placement: module.placement,
-                        badgeSize: module.badgeSize,
-                        showAppName: module.showAppName,
-                        showWindowTitle: module.showWindowTitle
+                        badgeSize: module.badgeSize
                     )
 
                     PreviewWindowThumbnail(
                         symbolName: "terminal.fill",
                         accent: .green,
-                        appName: "Terminal",
-                        windowTitle: "zsh — swift run",
                         placement: module.placement,
-                        badgeSize: module.badgeSize,
-                        showAppName: module.showAppName,
-                        showWindowTitle: module.showWindowTitle
+                        badgeSize: module.badgeSize
                     )
                 }
                 .padding(.vertical, 22)
@@ -351,11 +320,6 @@ public struct MissionControlIconsSettingsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
-
-            Divider()
-
-            Toggle(l10n("mission_control_icons.show_app_name"), isOn: $module.showAppName)
-            Toggle(l10n("mission_control_icons.show_window_title"), isOn: $module.showWindowTitle)
         }
         .padding()
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
@@ -376,28 +340,19 @@ public struct MissionControlIconsSettingsView: View {
 private struct PreviewWindowThumbnail: View {
     let symbolName: String
     let accent: Color
-    let appName: String
-    let windowTitle: String
     let placement: MissionControlBadgePlacement
     let badgeSize: MissionControlBadgeSize
-    let showAppName: Bool
-    let showWindowTitle: Bool
 
     var body: some View {
-        let showText = showAppName || showWindowTitle
-        let badge = PreviewBadgePill(
+        let icon = PreviewBadgeIcon(
             symbolName: symbolName,
             accent: accent,
-            appName: appName,
-            windowTitle: windowTitle,
-            iconDim: min(26, badgeSize.iconDimension * 0.85),
-            showAppName: showAppName,
-            showWindowTitle: showWindowTitle
+            iconDim: badgeSize.iconDimension * 0.85
         )
 
         VStack(alignment: .leading, spacing: 6) {
             if placement == .aboveTopLeft {
-                badge
+                icon
                     .padding(.leading, 2)
             }
 
@@ -423,10 +378,10 @@ private struct PreviewWindowThumbnail: View {
                             Spacer()
                         }
                     )
-                    .frame(width: 190, height: showText ? 96 : 104)
+                    .frame(width: 190, height: 104)
 
                 if placement == .insideTopLeft {
-                    badge
+                    icon
                         .padding(7)
                 }
             }
@@ -434,58 +389,20 @@ private struct PreviewWindowThumbnail: View {
     }
 }
 
-private struct PreviewBadgePill: View {
+private struct PreviewBadgeIcon: View {
     let symbolName: String
     let accent: Color
-    let appName: String
-    let windowTitle: String
     let iconDim: CGFloat
-    let showAppName: Bool
-    let showWindowTitle: Bool
 
     var body: some View {
-        let showText = showAppName || showWindowTitle
-        HStack(spacing: 5) {
-            ZStack {
-                RoundedRectangle(cornerRadius: iconDim * 0.24, style: .continuous)
-                    .fill(accent.gradient)
-                    .frame(width: iconDim, height: iconDim)
-                Image(systemName: symbolName)
-                    .font(.system(size: iconDim * 0.54, weight: .semibold))
-                    .foregroundColor(.white)
-            }
-
-            if showText {
-                VStack(alignment: .leading, spacing: 0) {
-                    if showAppName {
-                        Text(appName)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                    }
-                    if showWindowTitle {
-                        Text(windowTitle)
-                            .font(.system(size: 9.5))
-                            .foregroundColor(.white.opacity(0.75))
-                            .lineLimit(1)
-                    }
-                }
-            }
+        ZStack {
+            RoundedRectangle(cornerRadius: iconDim * 0.24, style: .continuous)
+                .fill(accent.gradient)
+                .frame(width: iconDim, height: iconDim)
+            Image(systemName: symbolName)
+                .font(.system(size: iconDim * 0.54, weight: .semibold))
+                .foregroundColor(.white)
         }
-        .padding(.horizontal, showText ? 7 : 0)
-        .padding(.vertical, showText ? 4 : 0)
-        .background(
-            Group {
-                if showText {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.black.opacity(0.78))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .stroke(Color.white.opacity(0.22), lineWidth: 0.75)
-                        )
-                }
-            }
-        )
-        .shadow(color: .black.opacity(0.42), radius: 4, y: 2)
+        .shadow(color: .black.opacity(0.45), radius: 4, y: 1.5)
     }
 }

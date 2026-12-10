@@ -106,6 +106,85 @@ func runMissionControlIconsTests() {
             let badges = MissionControlMatcher.match(thumbnails: thumbs, candidates: cands, runningAppsByName: [:])
             assertEqual(badges.count, MissionControlMatcher.maxResolvedBadges)
         }
+
+        harness.test("resolves untitled CGWindowList fallback candidates alongside titled AX candidates") {
+            let titledThumb = MissionControlThumbnail(
+                title: "Yeoman.swift",
+                frameQuartz: CGRect(x: 100, y: 150, width: 480, height: 300), // ratio 1.6
+                identifier: "ax-1"
+            )
+            let fallbackThumb = MissionControlThumbnail(
+                title: "",
+                frameQuartz: CGRect(x: 640, y: 150, width: 320, height: 240), // ratio 1.3333
+                identifier: "cg-1"
+            )
+
+            let axCand = MissionControlWindowCandidate(
+                pid: 401,
+                appName: "Xcode",
+                bundleIdentifier: "com.apple.dt.Xcode",
+                bundlePath: "/Applications/Xcode.app",
+                windowTitle: "Yeoman.swift",
+                frameQuartz: CGRect(x: 0, y: 0, width: 1600, height: 1000)
+            )
+            let cgFallbackCand = MissionControlWindowCandidate(
+                pid: 402,
+                appName: "Antigravity",
+                bundleIdentifier: "com.google.antigravity",
+                bundlePath: "/Applications/Antigravity.app",
+                windowTitle: "",
+                frameQuartz: CGRect(x: 40, y: 40, width: 1200, height: 900) // ratio 1.3333
+            )
+
+            let badges = MissionControlMatcher.match(
+                thumbnails: [titledThumb, fallbackThumb],
+                candidates: [cgFallbackCand, axCand],
+                runningAppsByName: [:]
+            )
+
+            assertEqual(badges.count, 2)
+            assertEqual(badges[0].appName, "Xcode")
+            assertEqual(badges[0].pid, 401)
+            assertEqual(badges[1].appName, "Antigravity")
+            assertEqual(badges[1].pid, 402)
+        }
+    }
+
+    harness.runSuite("Mission Control Icons: Session Gate & Race Protection") {
+        harness.test("rejects idle, stale, and post-close late-arriving render generations") {
+            var gate = MissionControlSessionGate()
+
+            // Idle gate must reject any render attempt.
+            assertFalse(gate.isActive)
+            assertFalse(gate.shouldRender(generation: 0))
+            assertFalse(gate.shouldRender(generation: 1))
+
+            // Active session accepts only its exact generation.
+            gate.beginSession(generation: 1)
+            assertTrue(gate.isActive)
+            assertTrue(gate.shouldRender(generation: 1))
+            assertFalse(gate.shouldRender(generation: 0))
+            assertFalse(gate.shouldRender(generation: 2))
+
+            // Closing session invalidates late-arriving badges from generation 1.
+            gate.endSession(generation: 2)
+            assertFalse(gate.isActive)
+            assertFalse(gate.shouldRender(generation: 1))
+            assertFalse(gate.shouldRender(generation: 2))
+
+            // Out-of-order stale beginSession must not revive a closed session.
+            gate.beginSession(generation: 1)
+            gate.beginSession(generation: 2)
+            assertFalse(gate.isActive)
+            assertFalse(gate.shouldRender(generation: 1))
+            assertFalse(gate.shouldRender(generation: 2))
+
+            // Newer generation opens cleanly and supersedes closed sessions.
+            gate.beginSession(generation: 3)
+            assertTrue(gate.isActive)
+            assertTrue(gate.shouldRender(generation: 3))
+            assertFalse(gate.shouldRender(generation: 1))
+        }
     }
 
     harness.runSuite("Mission Control Icons: Layout & Coordinates") {
@@ -124,7 +203,21 @@ func runMissionControlIconsTests() {
 
         harness.test("places badge above top-left in iOS style and falls back inside near top screen edge") {
             let screenSize = CGSize(width: 1920, height: 1200)
-            let badgeSize = CGSize(width: 120, height: 36)
+            let badgeSize = CGSize(width: 30, height: 30)
+
+            // Square icon sizes must scale monotonically and remain valid across all presets.
+            for preset in MissionControlBadgeSize.allCases {
+                let dim = preset.iconDimension
+                assertTrue(dim >= 24 && dim <= 40)
+                let frame = MissionControlBadgeLayout.badgeFrame(
+                    forLocalThumbnail: CGRect(x: 300, y: 500, width: 400, height: 300),
+                    badgeSize: CGSize(width: dim, height: dim),
+                    inScreenSize: screenSize,
+                    placement: .aboveTopLeft
+                )
+                assertEqual(frame.width, dim)
+                assertEqual(frame.height, dim)
+            }
 
             // Mid-screen thumbnail -> floats 6pt above top-left corner
             let midThumb = CGRect(x: 300, y: 500, width: 400, height: 300)
@@ -136,9 +229,10 @@ func runMissionControlIconsTests() {
             )
             assertEqual(above.minX, 304)
             assertEqual(above.minY, 806)
+            assertEqual(above.size, badgeSize)
 
             // High thumbnail near Spaces bar -> tucks cleanly inside top-left
-            let highThumb = CGRect(x: 300, y: 880, width: 400, height: 300) // maxY = 1180; 1186 + 36 > 1192
+            let highThumb = CGRect(x: 300, y: 880, width: 400, height: 300) // maxY = 1180; 1186 + 30 > 1192
             let fallbackInside = MissionControlBadgeLayout.badgeFrame(
                 forLocalThumbnail: highThumb,
                 badgeSize: badgeSize,
@@ -146,7 +240,8 @@ func runMissionControlIconsTests() {
                 placement: .aboveTopLeft
             )
             assertEqual(fallbackInside.minX, 308)
-            assertEqual(fallbackInside.minY, 1180 - 36 - 8)
+            assertEqual(fallbackInside.minY, 1180 - 30 - 8)
+            assertEqual(fallbackInside.size, badgeSize)
 
             // Explicit insideTopLeft -> tucked inside top-left
             let explicitInside = MissionControlBadgeLayout.badgeFrame(
@@ -156,7 +251,8 @@ func runMissionControlIconsTests() {
                 placement: .insideTopLeft
             )
             assertEqual(explicitInside.minX, 308)
-            assertEqual(explicitInside.minY, 800 - 36 - 8)
+            assertEqual(explicitInside.minY, 800 - 30 - 8)
+            assertEqual(explicitInside.size, badgeSize)
         }
 
         harness.test("thumbnailsStabilized detects motion vs settled frames and localizations exist") {

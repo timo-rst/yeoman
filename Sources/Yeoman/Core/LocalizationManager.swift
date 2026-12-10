@@ -3610,18 +3610,6 @@ public final class LocalizationManager: ObservableObject {
             .spanish: "Grande",
             .french: "Grand"
         ],
-        "mission_control_icons.show_app_name": [
-            .german: "App-Name neben dem Icon anzeigen",
-            .english: "Show App Name next to Icon",
-            .spanish: "Mostrar nombre de la app",
-            .french: "Afficher le nom de l'app"
-        ],
-        "mission_control_icons.show_window_title": [
-            .german: "Fenstertitel zusätzlich anzeigen",
-            .english: "Also Show Window Title",
-            .spanish: "Mostrar también título de ventana",
-            .french: "Afficher aussi le titre de la fenêtre"
-        ],
         "mission_control_icons.show_status_item": [
             .german: "Symbol in der Menüleiste anzeigen",
             .english: "Show Icon in Menu Bar",
